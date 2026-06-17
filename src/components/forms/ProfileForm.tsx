@@ -1,0 +1,103 @@
+"use client";
+
+import { useState } from "react";
+import { useQuery, useMutation } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod/v4";
+import { toast } from "sonner";
+import { Loader2, Camera } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { UserAvatar } from "@/components/shared/UserAvatar";
+import { fileToBase64 } from "@/lib/utils";
+
+const schema = z.object({
+  name: z.string().min(2, "Min 2 characters"),
+  phone: z.string().optional(),
+  address: z.string().optional(),
+});
+type FormData = z.infer<typeof schema>;
+
+export function ProfileForm() {
+  const user = useQuery(api.users.getMyProfile);
+  const updateProfile = useMutation(api.users.updateProfile);
+  const [loading, setLoading] = useState(false);
+  const [imgLoading, setImgLoading] = useState(false);
+
+  const { register, handleSubmit, formState: { errors } } = useForm<FormData>({
+    resolver: zodResolver(schema),
+    values: {
+      name: user?.name ?? "",
+      phone: user?.phone ?? "",
+      address: user?.address ?? "",
+    },
+  });
+
+  const onSubmit = async (data: FormData) => {
+    setLoading(true);
+    try { await updateProfile(data); toast.success("Profile updated!"); }
+    catch { toast.error("Failed to update profile"); }
+    finally { setLoading(false); }
+  };
+
+  const handleAvatar = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { toast.error("Max 2MB"); return; }
+    setImgLoading(true);
+    try {
+      await updateProfile({ image: await fileToBase64(file) });
+      toast.success("Photo updated!");
+    } catch { toast.error("Failed to update photo"); }
+    finally { setImgLoading(false); }
+  };
+
+  if (!user) return null;
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center gap-4">
+        <div className="relative">
+          <UserAvatar name={user.name} image={user.image} size="lg" />
+          <label className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-primary flex items-center justify-center cursor-pointer shadow-md hover:bg-primary/90">
+            {imgLoading ? <Loader2 className="w-3.5 h-3.5 text-white animate-spin" /> : <Camera className="w-3.5 h-3.5 text-white" />}
+            <input type="file" accept="image/*" className="hidden" onChange={handleAvatar} />
+          </label>
+        </div>
+        <div>
+          <p className="font-bold text-lg">{user.name}</p>
+          <p className="text-sm text-muted-foreground">{user.email}</p>
+          <p className="text-xs text-muted-foreground capitalize mt-0.5">{user.role}</p>
+        </div>
+      </div>
+
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <div className="space-y-1.5">
+          <Label>Full Name</Label>
+          <Input {...register("name")} className={errors.name ? "border-destructive" : ""} />
+          {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+        </div>
+        <div className="space-y-1.5">
+          <Label>Email Address</Label>
+          <Input value={user.email} disabled className="bg-muted/50" />
+          <p className="text-xs text-muted-foreground">Email cannot be changed</p>
+        </div>
+        <div className="space-y-1.5">
+          <Label>Phone Number</Label>
+          <Input placeholder="+91 98765 43210" {...register("phone")} />
+        </div>
+        <div className="space-y-1.5">
+          <Label>Address</Label>
+          <Input placeholder="Your full address" {...register("address")} />
+        </div>
+        <Button type="submit" className="w-full" disabled={loading}>
+          {loading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+          Save Changes
+        </Button>
+      </form>
+    </div>
+  );
+}
